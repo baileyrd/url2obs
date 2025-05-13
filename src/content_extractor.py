@@ -23,13 +23,13 @@ class ContentExtractor:
 
         self.soup = BeautifulSoup(self.html_content, 'html.parser')
 
-        self.metadata = MetadataExtractor(self.soup) 
+        self.metadata = MetadataExtractor(self.soup, debug=debug)  # Pass debug flag
         self.pattern_manager = PatternManager()
         self.cleaner = HtmlCleaner(self.pattern_manager, debug)
         self.scorer = ContentScorer(debug)
-        self.formatter = ContentFormatter(debug, self.pattern_manager)  # Pass pattern_manager
-        self.debug = debug # make sure the debug is accessible to the content extractor
-
+        self.formatter = ContentFormatter(debug, self.pattern_manager)
+        self.debug = debug
+    
     def extract(self):
         """Extract the main content from a URL."""
         try:
@@ -70,15 +70,25 @@ class ContentExtractor:
             front_matter = (
                 '---\n'
                 f'category: "[[Clippings]]"\n'
-                f'author: {self.metadata.author}\n'
-                f'title: {self.metadata.title}\n'
-                f'description: {self.metadata.description}\n'
-                f'source: {self.url}\n'
-                f'clipped: {datetime.now().strftime("%Y-%m-%d")}\n'
-                f'published: {self.metadata.published}\n'
-                f'tags: {self.metadata.tags}\n'
-                '---\n'
             )
+
+            # Only add non-empty metadata
+            if self.metadata.author:
+                front_matter += f'author: {self.metadata.author}\n'
+            if self.metadata.title:
+                front_matter += f'title: {self.metadata.title}\n'
+            if self.metadata.description:
+                front_matter += f'description: {self.metadata.description}\n'
+                
+            front_matter += f'source: {self.url}\n'
+            front_matter += f'clipped: {datetime.now().strftime("%Y-%m-%d")}\n'
+
+            if self.metadata.published:
+                front_matter += f'published: {self.metadata.published}\n'
+            if self.metadata.tags:
+                front_matter += f'tags: {self.metadata.tags}\n'
+                
+            front_matter += '---\n'
 
             # Return in the expected format
             return {
@@ -146,66 +156,218 @@ class ContentExtractor:
 
 
 class MetadataExtractor:
-    def __init__(self, soup):
+    """Extract metadata from HTML documents with improved fallbacks and debugging."""
+    
+    def __init__(self, soup, debug=False):
         self.soup = soup
+        self.debug = debug
+        if debug:
+            logging.basicConfig(level=logging.DEBUG)
+            
+    def _log(self, message):
+        """Helper to log debug messages."""
+        if self.debug:
+            logging.debug(f"MetadataExtractor: {message}")
 
     def _get_meta_content(self, attr, value):
-        """Get meta content by name or property"""
-        element = self.soup.select_one(f"meta[{attr}='{value}']")
-        return element.get("content", "").strip() if element else ""
+        """Get meta content by name or property with improved error handling."""
+        try:
+            element = self.soup.select_one(f"meta[{attr}='{value}']")
+            content = element.get("content", "").strip() if element else ""
+            self._log(f"Meta {attr}='{value}' found: {bool(element)}, content: {content[:50]}...")
+            return content
+        except Exception as e:
+            self._log(f"Error extracting meta {attr}='{value}': {e}")
+            return ""
 
     @property
     def author(self):
-        # Extract author information
+        """Extract author with multiple fallbacks."""
+        # Try standard meta tags
         author = self._get_meta_content("name", "author") or \
                  self._get_meta_content("property", "author") or \
+                 self._get_meta_content("property", "article:author") or \
                  self._get_meta_content("property", "og:site_name")
-
+        
+        # If still not found, try common author patterns in the document
+        if not author:
+            # Try schema.org markup
+            schema_author = self.soup.select_one('[itemprop="author"] [itemprop="name"]')
+            if schema_author:
+                author = schema_author.get_text().strip()
+                self._log(f"Found author via schema.org: {author}")
+                
+            # Try common author class patterns
+            if not author:
+                for selector in ['.author', '.byline', '.post-author', '.entry-author']:
+                    author_elem = self.soup.select_one(selector)
+                    if author_elem:
+                        author = author_elem.get_text().strip()
+                        self._log(f"Found author via selector '{selector}': {author}")
+                        break
+        
+        self._log(f"Final author: {author}")
         return f"[[{author}]]" if author else ""
 
     @property
     def title(self):
+        """Extract title with multiple fallbacks."""
+        # Try OpenGraph title first (often cleaner)
+        og_title = self._get_meta_content("property", "og:title")
+        if og_title:
+            self._log(f"Using og:title: {og_title}")
+            return og_title
+            
+        # Try standard title tag
         title_tag = self.soup.find('title')
-        return title_tag.get_text() if title_tag else ""
+        if title_tag:
+            title = title_tag.get_text().strip()
+            self._log(f"Using title tag: {title}")
+            return title
+            
+        # Try article headline schema
+        headline = self.soup.select_one('[itemprop="headline"]')
+        if headline:
+            title = headline.get_text().strip()
+            self._log(f"Using headline schema: {title}")
+            return title
+            
+        # Try h1 as last resort
+        h1 = self.soup.find('h1')
+        if h1:
+            title = h1.get_text().strip()
+            self._log(f"Using h1: {title}")
+            return title
+            
+        self._log("No title found")
+        return "Untitled"
 
     @property
     def published(self):
+        """Extract published date with multiple fallbacks."""
         try:
             # Try multiple common meta tags for dates
-            for prop in ['article:published_time', 'og:published_time', 'datePublished']:
-                meta_date = self.soup.find('meta', property=prop) or self.soup.find('meta', itemprop=prop)
+            for prop in ['article:published_time', 'og:published_time', 'datePublished', 'pubdate', 'publication_date']:
+                meta_date = self.soup.find('meta', property=prop) or self.soup.find('meta', itemprop=prop) or self.soup.find('meta', name=prop)
                 if meta_date and meta_date.get('content'):
                     date_str = meta_date.get('content')
-                    date_obj = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
-                    return date_obj.strftime("%Y-%m-%d")
+                    try:
+                        # Handle different date formats
+                        if 'T' in date_str:  # ISO format
+                            date_str = date_str.replace('Z', '+00:00')
+                            date_obj = datetime.fromisoformat(date_str)
+                        else:  # Try standard parsing
+                            date_obj = datetime.strptime(date_str, "%Y-%m-%d")
+                        self._log(f"Found date via meta '{prop}': {date_obj.strftime('%Y-%m-%d')}")
+                        return date_obj.strftime("%Y-%m-%d")
+                    except ValueError:
+                        self._log(f"Could not parse date string: {date_str}")
 
             # Look for time elements
-            time_el = self.soup.find('time')
-            if time_el and time_el.get('datetime'):
-                date_str = time_el.get('datetime')
-                date_obj = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
-                return date_obj.strftime("%Y-%m-%d")
-
-            return None
+            for time_el in self.soup.find_all('time'):
+                if time_el.get('datetime'):
+                    date_str = time_el.get('datetime')
+                    try:
+                        if 'T' in date_str:  # ISO format
+                            date_str = date_str.replace('Z', '+00:00')
+                            date_obj = datetime.fromisoformat(date_str)
+                        else:  # Try standard parsing
+                            date_obj = datetime.strptime(date_str, "%Y-%m-%d")
+                        self._log(f"Found date via time element: {date_obj.strftime('%Y-%m-%d')}")
+                        return date_obj.strftime("%Y-%m-%d")
+                    except ValueError:
+                        self._log(f"Could not parse time element date: {date_str}")
+            
+            # Look for common date classes
+            for selector in ['.date', '.published', '.post-date', '.entry-date']:
+                date_elem = self.soup.select_one(selector)
+                if date_elem:
+                    date_text = date_elem.get_text().strip()
+                    self._log(f"Found date text via '{selector}': {date_text} (not parsed)")
+                    # Parsing natural language dates is complex - would need dateparser library
+                    # For now, just return the text
+                    return date_text
+            
+            self._log("No publish date found")
+            return ""
+            
         except Exception as e:
-            print(f"Error extracting publish date: {e}")
-            return None
+            self._log(f"Error extracting publish date: {e}")
+            return ""
 
     @property
     def tags(self):
+        """Extract tags with multiple fallbacks."""
         tags = ''
-        keywords_meta = self.soup.select_one('meta[name="keywords" i]')
-        if keywords_meta:
-            keywords = keywords_meta.get('content', '').split(',')
-            for keyword in keywords:
-                tag = ' ' + ''.join(keyword.strip())
-                tags += tag
-        return tags
+        try:
+            # Try meta keywords
+            keywords_meta = self.soup.select_one('meta[name="keywords" i]')
+            if keywords_meta:
+                keywords = keywords_meta.get('content', '').split(',')
+                for keyword in keywords:
+                    tag = ' ' + ''.join(keyword.strip())
+                    tags += tag
+                self._log(f"Found tags via keywords meta: {tags}")
+                
+            # If no keywords, try article:tag
+            if not tags:
+                for tag_meta in self.soup.find_all('meta', property='article:tag'):
+                    tag = ' ' + tag_meta.get('content', '').strip()
+                    tags += tag
+                self._log(f"Found tags via article:tag: {tags}")
+                
+            # Try common tag elements
+            if not tags:
+                for selector in ['.tags', '.post-tags', '.entry-tags', '.article-tags']:
+                    tag_elems = self.soup.select(f"{selector} a")
+                    if tag_elems:
+                        for tag_elem in tag_elems:
+                            tag = ' ' + tag_elem.get_text().strip()
+                            tags += tag
+                        self._log(f"Found tags via '{selector}': {tags}")
+                        break
+                        
+            return tags
+        except Exception as e:
+            self._log(f"Error extracting tags: {e}")
+            return ""
 
     @property
     def description(self):
-        desc_meta = self.soup.find('meta', attrs={'name': 'description'})
-        return desc_meta['content'] if desc_meta else None
+        """Extract description with multiple fallbacks."""
+        try:
+            # Try meta description
+            desc_meta = self.soup.find('meta', attrs={'name': 'description'})
+            if desc_meta and desc_meta.get('content'):
+                desc = desc_meta.get('content')
+                self._log(f"Found description via meta description: {desc[:50]}...")
+                return desc
+                
+            # Try OpenGraph description
+            og_desc = self._get_meta_content("property", "og:description")
+            if og_desc:
+                self._log(f"Found description via og:description: {og_desc[:50]}...")
+                return og_desc
+                
+            # Try Twitter description
+            twitter_desc = self._get_meta_content("name", "twitter:description")
+            if twitter_desc:
+                self._log(f"Found description via twitter:description: {twitter_desc[:50]}...")
+                return twitter_desc
+                
+            # Try first paragraph as fallback
+            first_p = self.soup.find('p')
+            if first_p:
+                p_text = first_p.get_text().strip()
+                if len(p_text) > 50:  # Only use if it's substantial
+                    self._log(f"Using first paragraph as description: {p_text[:50]}...")
+                    return p_text
+                    
+            self._log("No description found")
+            return ""
+        except Exception as e:
+            self._log(f"Error extracting description: {e}")
+            return ""
 
 
 class PatternManager:
@@ -659,11 +821,10 @@ def test_extractor():
         print("Front Matter:")
         print(result['front_matter'])
 
-        # to_html(result)
+        to_html(result)
 
     except Exception as e:
         print(f"Error: {e}")
-
 
 def to_html(result):
     # Save to file for inspection
@@ -746,6 +907,31 @@ def to_html(result):
         """)
     print("Content saved to extracted_content.html")
 
+def test_metadata():
+    from downloader import standard_dl
+    
+    url = "https://lilianweng.github.io/posts/2023-06-23-agent/"
+    try:
+        page_content = standard_dl(url)
+        soup = BeautifulSoup(page_content, 'html.parser')
+        
+        # Test direct HTML inspection
+        print("Title:", soup.find('title').get_text() if soup.find('title') else "None")
+        print("Meta description:", soup.find('meta', attrs={'name': 'description'}).get('content') if soup.find('meta', attrs={'name': 'description'}) else "None")
+        
+        # Test the extractor
+        metadata = MetadataExtractor(soup, debug=True)
+        print("Extracted title:", metadata.title)
+        print("Extracted author:", metadata.author)
+        print("Extracted description:", metadata.description)
+        print("Extracted published date:", metadata.published)
+        print("Extracted tags:", metadata.tags)
+        
+    except Exception as e:
+        print(f"Error: {e}")
+        import traceback
+        traceback.print_exc()
 
 if __name__ == "__main__":
     test_extractor()
+    # test_metadata()
