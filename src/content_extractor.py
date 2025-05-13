@@ -6,6 +6,7 @@ import math
 import logging
 import traceback
 from urllib.parse import urljoin
+from datetime import datetime
 
 VERSION = '08'
 
@@ -102,16 +103,16 @@ class ContentExtractor:
         self.debug = debug
         if debug:
             logging.basicConfig(level=logging.DEBUG)
-            
+        
+        self.metadata_extractor = MetadataExtractor(debug=debug)
         self.html_cleaner = HtmlCleaner(debug=debug)
         self.content_scorer = ContentScorer(debug=debug)
         self.content_formatter = ContentFormatter(debug=debug)
     
-    def extract(self, url):
+    def extract(self, html_content, url):
         """Extract the main content from a URL."""
         try:
-            html = self._fetch_url(url)
-            return self._extract_from_html(html, url)
+            return self._extract_from_html(html_content, url)
         except Exception as e:
             if self.debug:
                 logging.error(f"Error in extract: {e}")
@@ -122,23 +123,16 @@ class ContentExtractor:
                 'url': url
             }
     
-    def _fetch_url(self, url):
-        """Fetch the HTML content from a URL."""
-        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
-        response = requests.get(url, headers=headers)
-        response.raise_for_status()
-        return response.text
-    
     def _extract_from_html(self, html, url):
         """Extract the main content from HTML."""
         try:
             soup = BeautifulSoup(html, 'html.parser')
             
+            # Get the metadata
+            self.metadata = self.metadata_extractor.extract_metadata(soup, url)
+
             # Clean the page
             self.html_cleaner.clean_page(soup)
-            
-            # Get the title
-            title = self._extract_title(soup)
             
             # Find all paragraphs
             paragraphs = soup.find_all('p')
@@ -152,11 +146,15 @@ class ContentExtractor:
             # Extract the article content
             article_content = self._extract_article_content(top_candidate, candidates, url)
             
-            return {
-                'title': title,
-                'content': article_content,
-                'url': url
-            }
+            self.metadata['article_text'] = article_content
+
+
+            return self.metadata
+            # return {
+            #     'title': self.metadata['title'],
+            #     'content': article_content,
+            #     'url': url
+            # }
         except Exception as e:
             if self.debug:
                 logging.error(f"Error in _extract_from_html: {e}")
@@ -166,31 +164,7 @@ class ContentExtractor:
                 'content': f"<div class='error'>Failed to extract content: {str(e)}</div>",
                 'url': url
             }
-    
-    def _extract_title(self, soup): # -> Metadata
-        """Extract the title of the article."""
-        try:
-            # Try to find the most relevant title
-            # First check for article/h1 in main content
-            article = soup.find('article')
-            if article and article.find('h1'):
-                return article.find('h1').get_text(strip=True)
-            
-            # Then check for any h1
-            h1 = soup.find('h1')
-            if h1:
-                return h1.get_text(strip=True)
-            
-            # Fall back to the title tag
-            title_tag = soup.title
-            if title_tag:
-                return title_tag.get_text(strip=True)
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error in _extract_title: {e}")
-        
-        return "Untitled Article"
-    
+
     def _extract_article_content(self, top_candidate, candidates, url):
         """Extract the article content based on the top candidate."""
         # Create a new div to hold the content
@@ -861,47 +835,27 @@ class ContentFormatter:
 class MetadataExtractor:
     """Responsible for extracting metadata from HTML content."""
     
-    def __init__(self, soup, url, debug=False):
+    def __init__(self, debug=False):
         self.debug = debug
+        if debug:
+            logging.basicConfig(level=logging.DEBUG)
+    
+    def extract_metadata(self, soup, url,):
+        """Extract metadata from the BeautifulSoup object."""
         self.soup = soup
         self.url = url
-        
-        # Patterns for finding dates in text
-        self.date_patterns = [
-            # ISO format: 2023-05-25
-            re.compile(r'(\d{4}-\d{1,2}-\d{1,2})'),
-            # Common US format: May 25, 2023
-            re.compile(r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},?\s+\d{4}', re.I),
-            # Other common format: 25 May 2023
-            re.compile(r'\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}', re.I),
-            # Numeric format: 05/25/2023
-            re.compile(r'(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})')
-        ]
-        
-        # Patterns for finding author information
-        self.author_patterns = [
-            re.compile(r'author|byline|writer|penned by|written by|created by', re.I)
-        ]
-        
-        # Patterns for finding tag information
-        self.tag_patterns = [
-            re.compile(r'tag|category|topic|keyword', re.I)
-        ]
-    
-    def extract_metadata(self):
-        """Extract metadata from the BeautifulSoup object."""
+
         try:
             metadata = {
+                'url': self.url,
+                'site name': self._extract_site_name(),
+                'domain name': self._extract_domain(),
                 'title': self._extract_title(),
                 'author': self._extract_author(),
                 'published': self._extract_publish_date(),
                 'tags': self._extract_tags(),
-                'url': self.url,
-                'description': self._extract_description(),
-                'image': self._extract_main_image(),
-                'site_name': self._extract_site_name()
+                'description': self._extract_description()
             }
-            print(metadata['author'])
             
             return metadata
         except Exception as e:
@@ -918,171 +872,56 @@ class MetadataExtractor:
                 'image': '',
                 'site_name': self._extract_domain()
             }
-    
+
+    def _get_meta_content(self, attr, value):
+        """Get meta content by name or property"""
+        element = self.soup.select_one(f"meta[{attr}='{value}']")
+        return element.get("content", "").strip() if element else ""
+
     def _extract_title(self):
-        """Extract the title of the article."""
-        try:
-            # Try to find the most relevant title
-            
-            # First check for OpenGraph title
-            og_title = self.soup.find('meta', property='og:title')
-            if og_title and og_title.get('content'):
-                return og_title.get('content').strip()
-                
-            # Then check for article/h1 in main content
-            article = self.soup.find('article')
-            if article and article.find('h1'):
-                return article.find('h1').get_text(strip=True)
-            
-            # Then check for any h1
-            h1 = self.soup.find('h1')
-            if h1:
-                return h1.get_text(strip=True)
-            
-            # Fall back to the title tag
-            title_tag = self.soup.title
-            if title_tag:
-                title_text = title_tag.get_text(strip=True)
-                # Remove site name from title if present
-                site_name = self._extract_site_name(self.soup, '')
-                if site_name and site_name in title_text:
-                    title_text = title_text.replace(f" - {site_name}", "")
-                    title_text = title_text.replace(f" | {site_name}", "")
-                return title_text
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error in _extract_title: {e}")
-        
-        return "Untitled Article"
-    
+        title_tag = self.soup.find('title')
+        return title_tag.get_text() if title_tag else ""
+
     def _extract_author(self):
-        """Extract the author of the article."""
-        try:
-            # Try meta tags first
-            for meta in self.soup.find_all('meta'):
-                prop = meta.get('property', '')
-                name = meta.get('name', '')
-                if 'author' in prop.lower() or 'author' in name.lower():
-                    if meta.get('content'):
-                        return meta.get('content').strip()
-            
-            # Look for schema.org metadata
-            author_schema = self.soup.find('span', itemprop='author')
-            if author_schema:
-                name_tag = author_schema.find('span', itemprop='name')
-                if name_tag:
-                    return name_tag.get_text(strip=True)
-            
-            # Look for common author class/id patterns
-            for pattern in self.author_patterns:
-                # Check for elements with matching class or id
-                for attr in ['class', 'id']:
-                    for element in self.soup.find_all(attrs={attr: pattern}):
-                        author_text = element.get_text(strip=True)
-                        # Clean up common prefixes
-                        for prefix in ['by ', 'author: ', 'written by ', 'posted by ']:
-                            if author_text.lower().startswith(prefix):
-                                author_text = author_text[len(prefix):].strip()
-                        if author_text and len(author_text) < 100:  # Avoid long text that's probably not an author
-                            return author_text
-            
-            # Look for byline class
-            byline = self.soup.find(class_='byline')
-            if byline:
-                return byline.get_text(strip=True)
-                
-            # Look for author links
-            author_link = self.soup.find('a', rel='author')
-            if author_link:
-                return author_link.get_text(strip=True)
-                
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error in _extract_author: {e}")
+        # Extract author information
+        author = self._get_meta_content("name", "author") or \
+                self._get_meta_content("property", "author") or \
+                self._get_meta_content("property", "og:site_name")
         
-        return "Unknown Author"
-    
+        return f"[[{author}]]" if author else ""
+
     def _extract_publish_date(self):
-        """Extract the publication date of the article."""
         try:
-            # Try meta tags first
-            for meta in self.soup.find_all('meta'):
-                prop = meta.get('property', '')
-                name = meta.get('name', '')
-                if any(date_term in prop.lower() or date_term in name.lower() 
-                       for date_term in ['published_time', 'publication_date', 'date', 'release_date']):
-                    if meta.get('content'):
-                        return meta.get('content').strip()
-            
-            # Look for time tags
-            time_tag = self.soup.find('time')
-            if time_tag:
-                datetime_attr = time_tag.get('datetime')
-                if datetime_attr:
-                    return datetime_attr
-                return time_tag.get_text(strip=True)
-            
-            # Look for schema.org metadata
-            date_schema = self.soup.find(['span', 'meta'], itemprop='datePublished')
-            if date_schema:
-                if date_schema.get('content'):
-                    return date_schema.get('content')
-                return date_schema.get_text(strip=True)
-            
-            # Look for elements with date-related classes
-            date_classes = ['date', 'published', 'timestamp', 'time', 'article-date']
-            for date_class in date_classes:
-                date_element = self.soup.find(class_=lambda c: c and date_class in c.lower())
-                if date_element:
-                    date_text = date_element.get_text(strip=True)
-                    # Try to extract a date-like pattern
-                    for pattern in self.date_patterns:
-                        match = pattern.search(date_text)
-                        if match:
-                            return match.group(0)
-                    return date_text
+            # Try multiple common meta tags for dates
+            for prop in ['article:published_time', 'og:published_time', 'datePublished']:
+                meta_date = self.soup.find('meta', property=prop) or self.soup.find('meta', itemprop=prop)
+                if meta_date and meta_date.get('content'):
+                    date_str = meta_date.get('content')
+                    date_obj = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
+                    return date_obj.strftime("%Y-%m-%d")
                     
+            # Look for time elements
+            time_el = self.soup.find('time')
+            if time_el and time_el.get('datetime'):
+                date_str = time_el.get('datetime')
+                date_obj = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
+                return date_obj.strftime("%Y-%m-%d")
+                
+            return None
         except Exception as e:
-            if self.debug:
-                logging.error(f"Error in _extract_date: {e}")
-        
-        return None
-    
+            print(f"Error extracting publish date: {e}")
+            return None
+
     def _extract_tags(self):
-        """Extract article tags or categories."""
-        tags = []
-        try:
-            # Look for meta keywords
-            keywords_meta = self.soup.find('meta', attrs={'name': 'keywords'})
-            if keywords_meta and keywords_meta.get('content'):
-                keywords = keywords_meta.get('content').split(',')
-                tags.extend([k.strip() for k in keywords if k.strip()])
-            
-            # Look for tag links
-            for pattern in self.tag_patterns:
-                # Check for elements with matching class or id
-                for attr in ['class', 'id']:
-                    for element in self.soup.find_all(attrs={attr: pattern}):
-                        # Look for links inside the tag container
-                        for link in element.find_all('a'):
-                            tag_text = link.get_text(strip=True)
-                            if tag_text and tag_text not in tags and len(tag_text) < 50:
-                                tags.append(tag_text)
-            
-            # Look for article tags with common classes
-            tag_classes = ['tag', 'category', 'topic', 'article-tag']
-            for tag_class in tag_classes:
-                for tag_element in self.soup.find_all(class_=lambda c: c and tag_class in c.lower()):
-                    tag_text = tag_element.get_text(strip=True)
-                    if tag_text and tag_text not in tags and len(tag_text) < 50:
-                        tags.append(tag_text)
-                        
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error in _extract_tags: {e}")
-        
+        tags = ''
+        keywords_meta = self.soup.select_one('meta[name="keywords" i]')
+        if keywords_meta:
+            keywords = keywords_meta.get('content', '').split(',')
+            for keyword in keywords:
+                tag = ' ' + ''.join(keyword.strip())
+                tags += tag
         return tags
-    
+
     def _extract_description(self):
         """Extract the article description or summary."""
         try:
@@ -1115,54 +954,7 @@ class MetadataExtractor:
                 logging.error(f"Error in _extract_description: {e}")
         
         return ""
-    
-    def _extract_main_image(self):
-        """Extract the main image URL of the article."""
-        try:
-            # Try OpenGraph image
-            og_image = self.soup.find('meta', property='og:image')
-            if og_image and og_image.get('content'):
-                return urljoin(self.url, og_image.get('content'))
-            
-            # Try Twitter image
-            twitter_image = self.soup.find('meta', attrs={'name': 'twitter:image'})
-            if twitter_image and twitter_image.get('content'):
-                return urljoin(self.url, twitter_image.get('content'))
-            
-            # Look for schema.org image
-            schema_image = self.soup.find('link', itemprop='image')
-            if schema_image and schema_image.get('href'):
-                return urljoin(self.url, schema_image.get('href'))
-            
-            # Look for article image with common classes
-            image_classes = ['featured-image', 'article-image', 'post-image', 'entry-image']
-            for image_class in image_classes:
-                image = self.soup.find(class_=lambda c: c and image_class in c.lower())
-                if image:
-                    img_tag = image.find('img')
-                    if img_tag and img_tag.get('src'):
-                        return urljoin(self.url, img_tag.get('src'))
-            
-            # Fall back to first substantial image
-            for img in self.soup.find_all('img'):
-                if img.get('src') and not img.get('src').endswith(('.gif', '.svg')):
-                    # Skip small icons
-                    width = img.get('width')
-                    height = img.get('height')
-                    if width and height:
-                        try:
-                            if int(width) < 100 or int(height) < 100:
-                                continue
-                        except ValueError:
-                            pass
-                    return urljoin(self.url, img.get('src'))
-                    
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error in _extract_main_image: {e}")
-        
-        return ""
-    
+       
     def _extract_site_name(self):
         """Extract the site name."""
         try:
@@ -1184,7 +976,7 @@ class MetadataExtractor:
             
             # Fall back to domain name
             if self.url:
-                return self._extract_domain(self.url)
+                return self._extract_domain()
                 
         except Exception as e:
             if self.debug:
@@ -1207,117 +999,39 @@ class MetadataExtractor:
 
 # Example usage
 def test_extractor():
+    from downloader import standard_dl
+    from io_utils import save_html
+
     url = "https://lilianweng.github.io/posts/2023-06-23-agent/"
     # url = "https://breakingdefense.com/2025/05/how-a-key-pentagon-tech-leader-plans-on-blowing-up-outdated-software-risk-framework/"
     try:
+        html_content = standard_dl(url)
         extractor = ContentExtractor(debug=True)
-        result = extractor.extract(url)
+        result = extractor.extract(html_content, url)
         print(f"Title: {result['title']}")
         print(f"Content length: {len(result['content'])}")
         
-        to_html(result)
+        # save_html(VERSION, result)
         
     except Exception as e:
         print(f"Error: {e}")
-
-def to_html(result):
-    # Save to file for inspection
-    with open(f'extracted_content_{VERSION}.html', 'w', encoding='utf-8') as f:
-        f.write(f"""
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <title>{result['title']}</title>
-            <style>
-                body {{ 
-                    font-family: Georgia, serif; 
-                    line-height: 1.6; 
-                    max-width: 800px; 
-                    margin: 0 auto; 
-                    padding: 20px; 
-                    color: #333;
-                }}
-                
-                img {{ 
-                    max-width: 100%; 
-                    height: auto; 
-                    margin: 10px 0;
-                }}
-                
-                /* Code block styling */
-                pre, code, .content-extractor-pre, .content-extractor-code {{ 
-                    font-family: Consolas, Monaco, 'Andale Mono', 'Ubuntu Mono', monospace;
-                    background-color: #f5f5f5;
-                    border: 1px solid #ddd;
-                    border-radius: 4px;
-                    padding: 10px;
-                    overflow-x: auto;
-                    font-size: 14px;
-                    line-height: 1.4;
-                    white-space: pre;
-                }}
-                
-                code {{ 
-                    padding: 2px 5px;
-                    background-color: #f5f5f5;
-                    border-radius: 3px;
-                }}
-                
-                pre code {{
-                    padding: 0;
-                    border: none;
-                    background-color: transparent;
-                }}
-                
-                /* Instruction/Prompt styling */
-                .prompt, [data-content-type="instruction"] {{
-                    background-color: #f8f9fa;
-                    border-left: 4px solid #007bff;
-                    padding: 15px;
-                    margin: 20px 0;
-                    border-radius: 0 4px 4px 0;
-                }}
-                
-                /* Lists in prompts */
-                .prompt ul, [data-content-type="instruction"] ul {{
-                    padding-left: 20px;
-                }}
-                
-                /* Paragraphs in prompts */
-                .prompt p, [data-content-type="instruction"] p {{
-                    margin: 10px 0;
-                }}
-            </style>
-        </head>
-        <body>
-            <h1>{result['title']}</h1>
-            <div class="source">Source: <a href="{result['url']}">{result['url']}</a></div>
-            {result['content']}
-        </body>
-        </html>
-        """)
-    print("Content saved to extracted_content.html")
 
 def test_metadata():
     from downloader import standard_dl
     
     url = "https://lilianweng.github.io/posts/2023-06-23-agent/"
     try:
-        page_content = standard_dl(url)
-        soup = BeautifulSoup(page_content, 'html.parser')
+        html_content = standard_dl(url)
+        soup = BeautifulSoup(html_content, 'html.parser')
         
         # Test direct HTML inspection
-        print("Title:", soup.find('title').get_text() if soup.find('title') else "None")
-        print("Meta description:", soup.find('meta', attrs={'name': 'description'}).get('content') if soup.find('meta', attrs={'name': 'description'}) else "None")
+        # print("Title:", soup.find('title').get_text() if soup.find('title') else "None")
+        # print("Meta description:", soup.find('meta', attrs={'name': 'description'}).get('content') if soup.find('meta', attrs={'name': 'description'}) else "None")
         
         # Test the extractor
-        metadata = MetadataExtractor(soup, url, debug=True).extract_metadata()
-        print(f"Extracted title: {metadata['title']}")
-        print(f"Extracted author: {metadata['author']}")
-        print(f"Extracted description: {metadata['description']}")
-        print(f"Extracted published date: {metadata['published']}")
-        print(f"Extracted tags: {metadata['tags']}")
+        metadata = MetadataExtractor(debug=True).extract_metadata(soup, url)
+        result_string = "\n".join(f"{key}: {value}" for key, value in metadata.items())
+        print(result_string)
         
     except Exception as e:
         print(f"Error: {e}")
