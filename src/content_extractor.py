@@ -13,21 +13,27 @@ VERSION = '07'
 class ContentExtractor:
     """Custom implementation of a content extraction algorithm."""
 
-    def __init__(self, debug=False):
+    def __init__(self, html_content, url, debug=False):
         self.debug = debug
         if debug:
             logging.basicConfig(level=logging.DEBUG)
 
+        self.html_content = html_content
+        self.url = url
+
+        self.soup = BeautifulSoup(self.html_content, 'html.parser')
+
+        self.metadata = MetadataExtractor(self.soup) 
         self.pattern_manager = PatternManager()
         self.cleaner = HtmlCleaner(self.pattern_manager, debug)
         self.scorer = ContentScorer(debug)
         self.formatter = ContentFormatter(debug, self.pattern_manager)  # Pass pattern_manager
         self.debug = debug # make sure the debug is accessible to the content extractor
 
-    def extract(self, html_content, url):
+    def extract(self):
         """Extract the main content from a URL."""
         try:
-            return self._extract_from_html(html_content, url)
+            return self._extract_from_html()
         except Exception as e:
             if self.debug:
                 logging.error(f"Error in extract: {e}")
@@ -35,16 +41,12 @@ class ContentExtractor:
             return {
                 'title': 'Error',
                 'content': f"<div class='error'>Failed to extract content: {str(e)}</div>",
-                'url': url
+                'url': self.url
             }
 
-    def _extract_from_html(self, html, url):
+    def _extract_from_html(self):
         """Extract the main content from HTML."""
         try:
-            self.soup = BeautifulSoup(html, 'html.parser')
-
-            metadata = MetadataExtractor(self.soup)
-
             # Remove unwanted elements
             self.cleaner.clean_page(self.soup)
 
@@ -58,27 +60,31 @@ class ContentExtractor:
             top_candidate = self.scorer._select_best_candidate(candidates)
 
             # Extract the article content
-            article_content = self.formatter._extract_article_content(self, content_extractor=self, top_candidate=top_candidate, candidates=candidates, url=url)
-
+            article_content = self.formatter._extract_article_content(
+                content_extractor=self, 
+                top_candidate=top_candidate, 
+                candidates=candidates, 
+                url=self.url
+            )
             # Prepare front matter
             front_matter = (
                 '---\n'
                 f'category: "[[Clippings]]"\n'
-                f'author: {metadata.author}\n'
-                f'title: {metadata.title}\n'
-                f'description: {metadata.description}\n'
-                f'source: {url}\n'
+                f'author: {self.metadata.author}\n'
+                f'title: {self.metadata.title}\n'
+                f'description: {self.metadata.description}\n'
+                f'source: {self.url}\n'
                 f'clipped: {datetime.now().strftime("%Y-%m-%d")}\n'
-                f'published: {metadata.published}\n'
-                f'tags: {metadata.tags}\n'
+                f'published: {self.metadata.published}\n'
+                f'tags: {self.metadata.tags}\n'
                 '---\n'
             )
 
             # Return in the expected format
             return {
-                'title': metadata.title,
+                'title': self.metadata.title,
                 'content': article_content,
-                'url': url,
+                'url': self.url,
                 'front_matter': front_matter,
                 'full_content': front_matter + article_content
             }
@@ -89,313 +95,54 @@ class ContentExtractor:
             return {
                 'title': 'Error',
                 'content': f"<div class='error'>Failed to extract content: {str(e)}</div>",
-                'url': url
+                'url': self.url
             }
-
+        
     def _final_clean(self, element):
-        """Perform final cleaning on the extracted content."""
+        """Remove any remaining unwanted elements and attributes."""
         try:
-            # Mark code blocks to preserve them
-            self._mark_code_blocks(element)
-
-            # Also mark instruction/prompt blocks
-            self._preserve_instruction_blocks(element)
-
             # Remove empty paragraphs
             for p in element.find_all('p'):
-                # Skip if it's a code block or contains code blocks
-                if p.get('data-content-extractor-preserve'):
-                    continue
-                if p.find(lambda t: t.get('data-content-extractor-preserve')):
-                    continue
-
                 if not p.get_text(strip=True):
                     p.decompose()
 
-            # Remove any remaining unlikely elements, but preserve code blocks
-            for tag in element.find_all(True):  # Find all elements with any name
-                try:
-                    # Skip if it's a code block or contains code blocks
-                    if tag.get('data-content-extractor-preserve'):
-                        continue
-                    if tag.find(lambda t: t.get('data-content-extractor-preserve')):
-                        continue
-
-                    # Safely check class and id attributes
-                    classes = tag.get('class', [])
-                    tag_id = tag.get('id', '')
-
-                    # Convert classes to string if it's a list
-                    class_str = ' '.join(classes) if isinstance(classes, list) else str(classes)
-                    id_str = str(tag_id) if tag_id else ''
-
-                    # Combine for pattern matching
-                    attr_str = f"{class_str} {id_str}".strip()
-
-                    if attr_str and any(pattern.search(attr_str) for pattern in self.pattern_manager.negative_patterns):
-                        if not any(pattern.search(attr_str) for pattern in self.pattern_manager.code_patterns):
-                            tag.decompose()
-                except Exception as e:
-                    if self.debug:
-                        logging.error(f"Error in final clean tag check: {e}")
-                    continue
-
-            # Remove empty divs, but preserve code blocks
-            for div in element.find_all('div'):
-                # Skip if it's a code block or contains code blocks
-                if div.get('data-content-extractor-preserve'):
-                    continue
-                if div.find(lambda t: t.get('data-content-extractor-preserve')):
-                    continue
-
-                if not div.get_text(strip=True) and len(div.find_all()) == 0:
-                    div.decompose()
-
-            # Fix broken image tags (missing src)
-            for img in element.find_all('img'):
-                if not img.get('src') and img.get('data-src'):
-                    img['src'] = img['data-src']
-                elif not img.get('src') and img.get('data-original'):
-                    img['src'] = img['data-original']
-                # Remove images without a source
-                if not img.get('src'):
-                    img.decompose()
-
-            # Add missing alt text for images
-            for img in element.find_all('img'):
-                if not img.get('alt'):
-                    img['alt'] = 'Image'
-
-            # Enhance code blocks with proper styling
-            self._enhance_code_blocks(element)
-
-            # Fix code blocks in instruction blocks
-            self._fix_instruction_code_blocks(element)
-
-            # Remove the preservation markers
-            self._unmark_code_blocks(element)
-
+            # Remove unnecessary attributes except for essential ones
+            for tag in element.find_all(True):
+                allowed_attrs = ['src', 'href', 'alt', 'title', 'class', 'id', 'data-content-type']
+                for attr in list(tag.attrs.keys()):
+                    if attr not in allowed_attrs:
+                        del tag[attr]
         except Exception as e:
             if self.debug:
                 logging.error(f"Error in _final_clean: {e}")
 
-    def _enhance_code_blocks(self, element):
-        """Add styling to code blocks to make them more readable."""
-        try:
-            # Style all code blocks
-            for tag in element.find_all(attrs={'data-content-extractor-preserve': 'true'}):
-                # Add classes for styling
-                if 'class' not in tag.attrs:
-                    tag['class'] = ['code-block']
-                elif isinstance(tag['class'], list):
-                    tag['class'].append('code-block')
-                else:
-                    tag['class'] = [tag['class'], 'code-block']
-
-                # Ensure code elements inside pre are preserved properly
-                if tag.name == 'pre':
-                    # Remove any existing inline styles that might conflict
-                    if 'style' in tag.attrs:
-                        del tag['style']
-
-                    # Add our own styling class
-                    tag['class'] = tag.get('class', []) + ['content-extractor-pre']
-
-                    # Handle nested code tags
-                    if tag.find('code'):
-                        for code_tag in tag.find_all('code'):
-                            if 'style' in code_tag.attrs:
-                                del code_tag['style']
-                            code_tag['class'] = code_tag.get('class', []) + ['content-extractor-code']
-
-                # Handle standalone code tags
-                elif tag.name == 'code':
-                    if 'style' in tag.attrs:
-                        del tag['style']
-                    tag['class'] = tag.get('class', []) + ['content-extractor-code']
-
-                # For any other tags with code content
-                else:
-                    if 'style' in tag.attrs:
-                        del tag['style']
-                    tag['class'] = tag.get('class', []) + ['content-extractor-code-block']
-
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error in _enhance_code_blocks: {e}")
-
     def _preserve_code_whitespace(self, element):
-        """Ensure whitespace is preserved in code blocks."""
+        """Ensure code blocks have preserved whitespace."""
         try:
             for pre in element.find_all('pre'):
-                # Preserve the original whitespace
-                if pre.string:
-                    # If it's a direct text node
-                    pre.string = pre.string
-                else:
-                    # For nested content, preserve structure
-                    for code in pre.find_all('code'):
-                        if code.string:
-                            code.string = code.string
-
-            # Handle standalone code blocks
-            for code_block in element.find_all(class_=lambda c: c and 'code-block' in c):
-                if code_block.string:
-                    code_block.string = code_block.string
+                pre['class'] = pre.get('class', []) + ['content-extractor-pre']
+                
+            for code in element.find_all('code'):
+                code['class'] = code.get('class', []) + ['content-extractor-code']
         except Exception as e:
             if self.debug:
-                logging.error(f"Error preserving code whitespace: {e}")
+                logging.error(f"Error in _preserve_code_whitespace: {e}")
 
     def _fix_problematic_code_blocks(self, html_content):
-        """Fix any problematic code blocks in the HTML content."""
+        """Fix any issues with code blocks in the HTML content."""
         try:
-            soup = BeautifulSoup(html_content, 'html.parser')
-
-            # Find all pre and code elements
-            for pre in soup.find_all('pre'):
-                # Remove any nested pre tags (which can cause overlapping)
-                for nested_pre in pre.find_all('pre'):
-                    nested_pre.unwrap()  # Remove the tag but keep its contents
-
-                # Fix any code blocks with overlapping content
-                if pre.find('code'):
-                    code = pre.find('code')
-                    # If there are multiple code blocks, merge them
-                    if len(pre.find_all('code')) > 1:
-                        # Get all the code content
-                        code_contents = []
-                        for c in pre.find_all('code'):
-                            code_contents.append(c.get_text())
-                            if c != pre.find('code'):  # Keep the first one, remove others
-                                c.decompose()
-                        # Set the content of the first code block
-                        code.string = '\n'.join(code_contents)
-
-                # Add proper classes
-                pre['class'] = pre.get('class', []) + ['content-extractor-pre']
-
-            # Wrap the modified HTML
-            return str(soup)
+            # Replace any broken code tags
+            html_content = re.sub(r'<code\s+([^>]*)broken([^>]*)>', r'<code \1\2>', html_content)
+            
+            # Ensure all code blocks have proper whitespace preservation
+            html_content = html_content.replace('<pre>', '<pre class="content-extractor-pre">')
+            html_content = html_content.replace('<code>', '<code class="content-extractor-code">')
+            
+            return html_content
         except Exception as e:
             if self.debug:
-                logging.error(f"Error fixing problematic code blocks: {e}")
-            return html_content  # Return original if there was an error
-
-    def _mark_code_blocks(self, soup):
-        """Mark code blocks to preserve them during cleaning."""
-        try:
-            # Mark by tag name
-            for tag_name in self.pattern_manager.preserve_tags:
-                for tag in soup.find_all(tag_name):
-                    tag['data-content-extractor-preserve'] = 'true'
-
-            # Mark by class or id
-            for tag in soup.find_all(True):
-                classes = tag.get('class', [])
-                tag_id = tag.get('id', '')
-
-                class_str = ' '.join(classes) if isinstance(classes, list) else str(classes)
-                id_str = str(tag_id) if tag_id else ''
-
-                attr_str = f"{class_str} {id_str}".strip()
-
-                if attr_str and any(pattern.search(attr_str) for pattern in self.pattern_manager.code_patterns):
-                    tag['data-content-extractor-preserve'] = 'true'
-
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error in _mark_code_blocks: {e}")
-
-    def _unmark_code_blocks(self, soup):
-        """Remove the preservation markers."""
-        try:
-            for tag in soup.find_all(attrs={'data-content-extractor-preserve': 'true'}):
-                del tag['data-content-extractor-preserve']
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error in _unmark_code_blocks: {e}")
-
-    def _preserve_instruction_blocks(self, soup):
-        """Identify and mark instruction/prompt blocks for preservation."""
-        try:
-            # Find prompt divs
-            for div in soup.find_all('div', class_='prompt'):
-                div['data-content-extractor-preserve'] = 'true'
-                div['data-content-type'] = 'instruction'
-
-                # Also preserve all code blocks inside
-                for pre in div.find_all('pre'):
-                    pre['data-content-extractor-preserve'] = 'true'
-                    pre['data-content-type'] = 'code'
-
-                for code in div.find_all('code'):
-                    code['data-content-extractor-preserve'] = 'true'
-                    code['data-content-type'] = 'code'
-
-            # Find other instruction-like blocks (tutorials, exercises, etc.)
-
-            for div in soup.find_all(['div', 'section']):
-                classes = div.get('class', [])
-                if isinstance(classes, list):
-                    class_str = ' '.join(classes)
-                else:
-                    class_str = str(classes)
-
-                if any(pattern.search(class_str) for pattern in self.pattern_manager.instruction_patterns):
-                    div['data-content-extractor-preserve'] = 'true'
-                    div['data-content-type'] = 'instruction'
-
-                    # Also preserve all code blocks inside
-                    for pre in div.find_all('pre'):
-                        pre['data-content-extractor-preserve'] = 'true'
-                        pre['data-content-type'] = 'code'
-
-                    for code in div.find_all('code'):
-                        code['data-content-extractor-preserve'] = 'true'
-                        code['data-content-type'] = 'code'
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error preserving instruction blocks: {e}")
-
-    def _fix_instruction_code_blocks(self, element):
-        """Fix code blocks within instruction/prompt divs."""
-        try:
-            # Find all instruction blocks
-            for instruction in element.find_all(attrs={'data-content-type': 'instruction'}):
-                # Fix pre and code elements inside
-                for pre in instruction.find_all('pre'):
-                    # Make sure pre has proper classes
-                    if 'class' not in pre.attrs:
-                        pre['class'] = ['content-extractor-pre']
-                    elif isinstance(pre['class'], list):
-                        if 'content-extractor-pre' not in pre['class']:
-                            pre['class'].append('content-extractor-pre')
-                    else:
-                        pre['class'] = [pre['class'], 'content-extractor-pre']
-
-                    # Fix code elements inside pre
-                    for code in pre.find_all('code'):
-                        # Preserve language class if it exists
-                        lang_class = None
-                        if 'class' in code.attrs:
-                            classes = code['class'] if isinstance(code['class'], list) else [code['class']]
-                            for cls in classes:
-                                if cls.startswith('language-'):
-                                    lang_class = cls
-                                    break
-
-                        # Set proper classes
-                        if lang_class:
-                            code['class'] = ['content-extractor-code', lang_class]
-                        else:
-                            code['class'] = ['content-extractor-code']
-
-                        # Make sure the content is preserved exactly
-                        if code.string:
-                            code.string = code.string
-        except Exception as e:
-            if self.debug:
-                logging.error(f"Error fixing instruction code blocks: {e}")
+                logging.error(f"Error in _fix_problematic_code_blocks: {e}")
+            return html_content
 
 
 class MetadataExtractor:
@@ -898,13 +645,13 @@ class ContentFormatter:
 
 
 def test_extractor():
-    from downloader import alt_downloader
+    from downloader import standard_dl
 
     url = "https://lilianweng.github.io/posts/2023-06-23-agent/"
     try:
-        page_content = alt_downloader(url)
-        extractor = ContentExtractor(debug=True)
-        result = extractor.extract(page_content, url)
+        page_content = standard_dl(url)
+        extractor = ContentExtractor(page_content, url, debug=True)
+        result = extractor.extract()
         print(f"Title: {result['title']}")
         print(f"Content length: {len(result['content'])}")
 
