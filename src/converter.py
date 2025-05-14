@@ -32,6 +32,23 @@ def convert_url(url, output_dir):
     # Store For Reuse
     # io_utils.save_pickle(data, 'soup_data')
 
+    # 3. Manage downloading images
+
+
+    # 4. Convert to Markdown
+    markdown = markdown_converter.create_markdown(data) #Image paths are relative to the image directory
+
+    # print(output_dir)
+    # 5. Save the Markdown to a file
+    filepath = io_utils.save_markdown(data, markdown, output_dir)
+    print(f"Successfully converted {url} to {filepath}")
+
+
+
+
+
+
+    # REMOVED #TODO
     # # 3. Create a directory for images (relative to the output Markdown file)
     # image_dir = os.path.join(output_dir, "images")  # Subdirectory for images
     # os.makedirs(image_dir, exist_ok=True)
@@ -46,10 +63,3 @@ def convert_url(url, output_dir):
     #         downloaded_image_paths.append(image_url) #Keep original URL if download fails
 
     # data['images'] = downloaded_image_paths # Update the image list with local paths
-
-    # 5. Convert to Markdown
-    markdown = markdown_converter.create_markdown(data) #Image paths are relative to the image directory
-
-    # 6. Save the Markdown to a file
-    filepath = io_utils.save_markdown(data, markdown, output_dir)
-    print(f"Successfully converted {url} to {filepath}")

@@ -913,12 +913,13 @@ class MetadataExtractor:
             return None
 
     def _extract_tags(self):
-        tags = ''
+        pre = '\n  - '
+        tags = pre + 'clippings'
         keywords_meta = self.soup.select_one('meta[name="keywords" i]')
         if keywords_meta:
             keywords = keywords_meta.get('content', '').split(',')
             for keyword in keywords:
-                tag = ' ' + ''.join(keyword.strip())
+                tag = pre + ''.join(keyword.strip())
                 tags += tag
         return tags
 

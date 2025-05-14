@@ -20,7 +20,8 @@ def save_file(name, data):
 def save_markdown(data, markdown, output_dir = 'test'):
     # Create directory if it doesn't exist
     os.makedirs(output_dir, exist_ok=True)
-    filename = data['title'].replace("|", "").replace(" ", "_").replace("/", "_") + ".md"  # Sanitize filename
+    # filename = data['title'].replace("|", "").replace(" ", "_").replace("/", "_") + ".md"  # Sanitize filename
+    filename = data['title'].replace("|", "-") + ".md"
     filepath = os.path.join(output_dir, filename)
     with open(filepath, 'w', encoding='utf-8') as f:
         f.write(markdown)
@@ -104,3 +105,5 @@ def save_html(VERSION, data):
         </html>
         """)
     print("Content saved to extracted_content.html")
+
+    

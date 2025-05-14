@@ -10,7 +10,7 @@
 from markdownify import markdownify as md
 import re
 from datetime import datetime
-import os
+
 
 def clean_markdown(markdown_text):
     # Clean up excessive whitespace
@@ -40,23 +40,6 @@ def create_markdown_body(article_text):
 
 
 def create_markdown(data):
-    
-    # """Converts the extracted data to Obsidian-flavored Markdown."""
-    # markdown = f"---\ntitle: {data['title']}\nurl: {data['url']}\n---\n\n"
-    # markdown += f"# {data['title']}\n\n"
-    # markdown += f"{data['description']}\n\n"
-    # markdown += data['text'] + "\n\n"
-
-    # # Add images
-    # for image_url in data['images']:
-    #     # Construct the relative path to the downloaded image
-    #     image_filename = os.path.basename(image_url) # assuming image_url is just the filename now
-    #     image_path = os.path.join(image_base_path, image_filename)
-    #     markdown += f"![{image_filename}]({image_path})\n"
-    # print(data.keys())
-    # print(data['article_text'])
-    # result_string = "\n".join(f"{key}: {value}" for key, value in data.items())
-    # print(result_string)
 
     markdown_body = create_markdown_body(data['article_text'])
     clipped = datetime.now().strftime("%Y-%m-%d")
@@ -64,13 +47,13 @@ def create_markdown(data):
     markdown = (
         '---\n'
         f'category: "[[Clippings]]"\n'
-        f'author: {data['author']}\n'
+        f'author: "{data['author']}"\n'
         f'title: "{data['title']}"\n'
         f'source: {data['url']}\n'
         f'clipped: {clipped}\n'
         f'published: {data['published']}\n'
         # f'topics: {data['topics']}\n'
-        f'tags: [{data['tags']}]\n'
+        f'tags: {data['tags']}\n'
         '---\n'
         f'{markdown_body}'
         )

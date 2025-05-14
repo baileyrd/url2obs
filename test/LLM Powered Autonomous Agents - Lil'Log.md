@@ -1,11 +1,17 @@
 ---
 category: "[[Clippings]]"
-author: [[Lilian Weng]]
+author: "[[Lilian Weng]]"
 title: "LLM Powered Autonomous Agents | Lil'Log"
 source: https://lilianweng.github.io/posts/2023-06-23-agent/
-clipped: 2025-05-13
+clipped: 2025-05-14
 published: 2023-06-23
-tags: [ nlp language-model agent steerability prompting]
+tags: 
+  - clippings
+  - nlp
+  - language-model
+  - agent
+  - steerability
+  - prompting
 ---
 Building agents with LLM (large language model) as its core controller is a cool concept. Several proof\-of\-concepts demos, such as [AutoGPT](https://github.com/Significant-Gravitas/Auto-GPT), [GPT\-Engineer](https://github.com/AntonOsika/gpt-engineer) and [BabyAGI](https://github.com/yoheinakajima/babyagi), serve as inspiring examples. The potentiality of LLM extends beyond generating well\-written copies, stories, essays and programs; it can be framed as a powerful general problem solver.
 

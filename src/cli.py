@@ -15,11 +15,11 @@ def main():
     parser = argparse.ArgumentParser(description="Convert web pages to Obsidian-friendly markdown.")
     parser.add_argument("--url", help="URL of the web page to convert")
     parser.add_argument("--urls", help="Path to a file containing a list of URLs (one per line)")
-    parser.add_argument("--output_dir", default="notes", help="Directory to store the markdown files")
+    parser.add_argument("--output_dir", default="Clippings", help="Directory to store the markdown files")
 
     # For testing purposes
-    sys.argv = ['cli.py', '--url', 'https://breakingdefense.com/2025/05/how-a-key-pentagon-tech-leader-plans-on-blowing-up-outdated-software-risk-framework/', '--output_dir', 'test']
-    # sys.argv = ['cli.py', '--url', 'https://lilianweng.github.io/posts/2023-06-23-agent/', '--output_dir', 'test']
+    # sys.argv = ['cli.py', '--url', 'https://breakingdefense.com/2025/05/how-a-key-pentagon-tech-leader-plans-on-blowing-up-outdated-software-risk-framework/', '--output_dir', 'test']
+    # sys.argv = ['cli.py', '--url', 'https://lilianweng.github.io/posts/2023-06-23-agent/']
 
     args = parser.parse_args()
 

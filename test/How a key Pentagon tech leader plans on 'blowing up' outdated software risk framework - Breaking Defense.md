@@ -1,11 +1,12 @@
 ---
 category: "[[Clippings]]"
-author: [[Carley Welch]]
+author: "[[Carley Welch]]"
 title: "How a key Pentagon tech leader plans on 'blowing up' outdated software risk framework - Breaking Defense"
 source: https://breakingdefense.com/2025/05/how-a-key-pentagon-tech-leader-plans-on-blowing-up-outdated-software-risk-framework/
-clipped: 2025-05-13
+clipped: 2025-05-14
 published: 2025-05-09
-tags: []
+tags: 
+  - clippings
 ---
 
 ![CISO A&S Ms. Arrington CMMC Brief](https://breakingdefense.com/wp-content/uploads/sites/3/2025/05/6480590-e1746722185214-1024x577.jpg)Katie Arrington discusses the Cybersecurity Maturity Model Certification with the Norwegian National Defense and Security Industries Association, the Pentagon, Washington, D.C., Jan. 13, 2021\. (DoD photo by Air Force Staff Sgt. Brittany A. Chase)
