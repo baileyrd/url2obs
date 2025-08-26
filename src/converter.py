@@ -21,6 +21,7 @@ def convert_url(url, output_dir):
     if not html_content:
         return  # Stop if download failed
 
+    # print(html_content)
     # Store For Reuse
     # io_utils.save_file('html_content.txt', html_content)
     # io_utils.save_pickle(html_content, 'html_content')
@@ -28,6 +29,7 @@ def convert_url(url, output_dir):
 
     # 2. Parse the HTML
     data = content_extractor.ContentExtractor(False).extract(html_content, url)
+
     
     # Store For Reuse
     # io_utils.save_pickle(data, 'soup_data')

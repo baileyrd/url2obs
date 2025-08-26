@@ -20,6 +20,7 @@ def main():
     # For testing purposes
     # sys.argv = ['cli.py', '--url', 'https://breakingdefense.com/2025/05/how-a-key-pentagon-tech-leader-plans-on-blowing-up-outdated-software-risk-framework/', '--output_dir', 'test']
     # sys.argv = ['cli.py', '--url', 'https://lilianweng.github.io/posts/2023-06-23-agent/']
+    sys.argv = ['cli.py', '--url', 'https://riskonnect.com/customer-success-stories/us-army-active-risk-manager/']
 
     args = parser.parse_args()
 
