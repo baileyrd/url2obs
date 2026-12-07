@@ -16,6 +16,8 @@ import requests
 import converter  # Assuming your main logic is in converter.py
 import downloader
 import links
+import resources
+import splitter
 
 def read_url_file(path: str) -> list[str]:
     """Return the URLs in a file, skipping blank lines and # comments."""
@@ -86,10 +88,23 @@ def main() -> None:
     parser.add_argument("--links-only", action="store_true", help="With --harvest, write links.txt and stop")
     parser.add_argument("--delay", type=float, default=0.5, help="Seconds between harvested pages")
 
+    parser.add_argument("--split", metavar="PAGE_URL", help="Write one note per resource on PAGE_URL")
+    parser.add_argument("--selector", default=resources.DEFAULT_SELECTOR,
+                        help="With --split, CSS selector of one resource")
+    parser.add_argument("--files", action="store_true", help="With --split, download linked PDF and .md files")
+    parser.add_argument("--videos", action="store_true", help="With --split, download embedded videos (needs yt-dlp)")
+    parser.add_argument("--max-height", type=int, default=1080, help="With --videos, preferred resolution")
+
     args = parser.parse_args()
 
     succeeded = True
-    if args.harvest:
+    if args.split:
+        configure_session(args, [args.split])
+        response = fetch_index(args.split)
+        succeeded = splitter.split_page(
+            response.text, response.url, args.output_dir, selector=args.selector,
+            with_files=args.files, with_videos=args.videos, max_height=args.max_height)
+    elif args.harvest:
         configure_session(args, [args.harvest])
         succeeded = harvest(args)
     elif args.url:
