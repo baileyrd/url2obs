@@ -5,6 +5,10 @@
     Why: Provides a clear entry point for the conversion process. Keeps the cli.py clean and focused on handling command-line arguments.
 """
 
+import sys
+
+import requests
+
 import downloader
 import content_extractor
 # from . import image_downloader
@@ -13,13 +17,27 @@ import markdown_converter
 
 
 
-def convert_url(url, output_dir):
-    """Converts a web page to Markdown and saves it to a file."""
+REQUIRED_FIELDS = {'article_text', 'author', 'title', 'url', 'published', 'tags'}
+
+
+def convert_url(url: str, output_dir: str) -> bool:
+    """Convert one page. On failure, report it on stderr and return False."""
+    try:
+        filepath = _convert(url, output_dir)
+    except (requests.RequestException, ValueError) as error:
+        print(f"FAIL {url}: {error}", file=sys.stderr)
+        return False
+    print(f"Successfully converted {url} to {filepath}")
+    return True
+
+
+def _convert(url: str, output_dir: str) -> str:
+    """Converts a web page to Markdown, saves it and returns the file path."""
 
     # 1. Download the page
     html_content = downloader.download_page(url)
     if not html_content:
-        return  # Stop if download failed
+        raise ValueError("empty response")
 
     # print(html_content)
     # Store For Reuse
@@ -29,6 +47,9 @@ def convert_url(url, output_dir):
 
     # 2. Parse the HTML
     data = content_extractor.ContentExtractor(False).extract(html_content, url)
+    # The extractor reports its own errors by returning a partial dict
+    if not REQUIRED_FIELDS <= data.keys():
+        raise ValueError("content extraction failed")
 
     
     # Store For Reuse
@@ -42,8 +63,7 @@ def convert_url(url, output_dir):
 
     # print(output_dir)
     # 5. Save the Markdown to a file
-    filepath = io_utils.save_markdown(data, markdown, output_dir)
-    print(f"Successfully converted {url} to {filepath}")
+    return io_utils.save_markdown(data, markdown, output_dir)
 
 
 

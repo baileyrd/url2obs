@@ -95,7 +95,11 @@ def fetch(url: str) -> requests.Response:
     return response
 
 def standard_dl(url):
-    return fetch(url).text
+    response = fetch(url)
+    content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+    if content_type and not content_type.startswith("text/") and content_type != "application/xhtml+xml":
+        raise ValueError(f"not an HTML page ({content_type})")
+    return response.text
 
 def download_page(url: str):
     # result = asyncio.run(fetch_and_webpages([url]))

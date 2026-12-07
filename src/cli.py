@@ -50,20 +50,30 @@ def write_links(urls: list[str], output_dir: str) -> str:
         f.writelines(f"{url}\n" for url in urls)
     return path
 
-def harvest(args: argparse.Namespace) -> None:
+def convert_all(urls: list[str], output_dir: str, delay: float = 0) -> bool:
+    """Convert every URL; return False if any of them failed."""
+    results = []
+    for position, url in enumerate(urls):
+        if position:
+            time.sleep(max(delay, 0))
+        results.append(converter.convert_url(url, output_dir))
+    return all(results)
+
+def harvest(args: argparse.Namespace) -> bool:
     """Collect the links on the index page, then convert each one."""
     response = fetch_index(args.harvest)
     urls = links.collect_links(response.text, response.url, same_host=not args.all_hosts)
     path = write_links(urls, args.output_dir)
     print(f"Wrote {len(urls)} links to {path}")
     if args.links_only:
-        return
-    for position, url in enumerate(urls):
-        if position:
-            time.sleep(max(args.delay, 0))
-        converter.convert_url(url, args.output_dir)
+        return True
+    return convert_all(urls, args.output_dir, args.delay)
 
-def main():
+def main() -> None:
+    # Redirected Windows output is cp1252; do not crash on other characters
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+
     parser = argparse.ArgumentParser(description="Convert web pages to Obsidian-friendly markdown.")
     parser.add_argument("--url", help="URL of the web page to convert")
     parser.add_argument("--urls", help="Path to a file containing a list of URLs (one per line)")
@@ -78,19 +88,21 @@ def main():
 
     args = parser.parse_args()
 
+    succeeded = True
     if args.harvest:
         configure_session(args, [args.harvest])
-        harvest(args)
+        succeeded = harvest(args)
     elif args.url:
         configure_session(args, [args.url])
-        converter.convert_url(args.url, args.output_dir)
+        succeeded = convert_all([args.url], args.output_dir)
     elif args.urls:
         urls = read_url_file(args.urls)
         configure_session(args, urls)
-        for url in urls:
-            converter.convert_url(url, args.output_dir)
+        succeeded = convert_all(urls, args.output_dir)
     else:
         print("Please provide a URL or a file containing URLs.")
+    if not succeeded:
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
