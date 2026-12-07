@@ -8,8 +8,13 @@
 
 
 import argparse
-import sys
 import converter  # Assuming your main logic is in converter.py
+
+def read_url_file(path: str) -> list[str]:
+    """Return the URLs in a file, skipping blank lines and # comments."""
+    with open(path, 'r', encoding='utf-8-sig') as f:
+        lines = [line.strip() for line in f]
+    return [line for line in lines if line and not line.startswith('#')]
 
 def main():
     parser = argparse.ArgumentParser(description="Convert web pages to Obsidian-friendly markdown.")
@@ -17,19 +22,12 @@ def main():
     parser.add_argument("--urls", help="Path to a file containing a list of URLs (one per line)")
     parser.add_argument("--output_dir", default="Clippings", help="Directory to store the markdown files")
 
-    # For testing purposes
-    # sys.argv = ['cli.py', '--url', 'https://breakingdefense.com/2025/05/how-a-key-pentagon-tech-leader-plans-on-blowing-up-outdated-software-risk-framework/', '--output_dir', 'test']
-    # sys.argv = ['cli.py', '--url', 'https://lilianweng.github.io/posts/2023-06-23-agent/']
-    sys.argv = ['cli.py', '--url', 'https://riskonnect.com/customer-success-stories/us-army-active-risk-manager/']
-
     args = parser.parse_args()
 
     if args.url:
         converter.convert_url(args.url, args.output_dir)
     elif args.urls:
-        with open(args.urls, 'r') as f:
-            urls = [line.strip() for line in f]
-        for url in urls:
+        for url in read_url_file(args.urls):
             converter.convert_url(url, args.output_dir)
     else:
         print("Please provide a URL or a file containing URLs.")
