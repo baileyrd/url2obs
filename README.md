@@ -36,6 +36,17 @@ The `URL2OBS_COOKIE` value is only sent to the host of the URL you pass (with `-
 listed in the file). Existing notes are never overwritten; a repeat run adds copies with a hash in the name.
 The exit code is 1 if any page failed.
 
+### Split a page of many resources
+
+```powershell
+python src/cli.py --split https://charlieautomates.com/free-resources/ --output_dir "Clippings/Free Resources" --files --videos
+```
+
+Writes one note per element matching `--selector` (default `article.tk-resource`).
+`--files` saves linked PDF and `.md` files to `files/`. `--videos` saves embedded YouTube and Loom
+videos to `videos/`; it needs `yt-dlp` and `ffmpeg` on PATH. Use `--max-height` to pick a smaller
+resolution. A repeat run skips downloads and notes that already exist.
+
 ## Tests
 
 ```powershell

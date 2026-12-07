@@ -161,3 +161,6 @@ cython_debug/
 
 # url2obs cookie exports (secrets)
 cookies*.txt
+
+# generated notes and downloads
+Clippings/
