@@ -5,17 +5,6 @@ from typing import List
 
 
 
-default_header_template = {
-    "User-Agent": get_user_agent(),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*"
-    ";q=0.8",
-    "Accept-Language": "en-US,en;q=0.5",
-    "Referer": "https://www.google.com/",
-    "DNT": "1",
-    "Connection": "keep-alive",
-    "Upgrade-Insecure-Requests": "1",
-}
-
 async def fetch_and_webpages(urls: List[str]) -> List:
     '''
     Returns: 
@@ -30,6 +19,17 @@ async def fetch_and_webpages(urls: List[str]) -> List:
     loader = AsyncHtmlLoader(urls)
     docs = await loader.aload()
     return docs
+
+default_header_template = {
+    "User-Agent": get_user_agent(), # 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*"
+    ";q=0.8",
+    "Accept-Language": "en-US,en;q=0.5",
+    "Referer": "https://www.google.com/",
+    "DNT": "1",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+}
 
 def standard_dl(url):
     import requests
@@ -46,13 +46,3 @@ def download_page(url: str):
     # print(dir(result))
     # return result[0].page_content
     return standard_dl(url)
-
-
-def alt_downloader(url):
-    import requests
-    
-    """Fetch the HTML content from a URL."""
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
-    response = requests.get(url, headers=headers)
-    response.raise_for_status()
-    return response.text
