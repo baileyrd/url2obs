@@ -1,6 +1,12 @@
 # url2obs
  URL to Obsidian Markdown tool
 
+## Capabilities
+
+- `url-to-markdown`: Converts web pages into Obsidian Markdown notes
+- `link-harvest`: Harvests and converts the links on a cookie-gated index page
+- `resource-split`: Splits a page of many resources into one note each, with optional file and video download
+
 ## Usage
 
 Needs Python 3.12 or newer.
